@@ -1,0 +1,9 @@
+{
+  "name": "raftlab",
+  "version": "1.0.0",
+  "description": "Raft consensus from scratch, with a chaos dashboard",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node serve.js", "test": "node --test" }
+}

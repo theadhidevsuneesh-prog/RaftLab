@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RaftLab</title>
+<style>
+  body { margin:0; font:14px system-ui,sans-serif; background:#0d1117; color:#e6edf3; padding:24px; }
+  h1 { margin:0 0 4px; } p { color:#8b949e; margin:0 0 16px; }
+  button { background:#21262d; color:inherit; border:1px solid #30363d; border-radius:6px; padding:6px 12px; cursor:pointer; }
+  .nodes { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin:16px 0; }
+  .node { border:2px solid #30363d; border-radius:10px; padding:12px; background:#161b22; }
+  .leader { border-color:#3fb950; } .candidate { border-color:#d29922; } .down { opacity:.45; border-color:#f85149; }
+  .log { display:flex; flex-wrap:wrap; gap:3px; margin:8px 0; min-height:22px; }
+  .entry { font-size:11px; padding:2px 5px; border-radius:4px; background:#30363d; }
+  .committed { background:#1f6feb; }
+</style>
+</head>
+<body>
+<h1>RaftLab</h1>
+<p>Five Raft nodes over a simulated network. Crash nodes or split the network and watch a leader get elected.</p>
+<button id="write">Write a value</button>
+<button id="split">Partition 2 | 3</button>
+<button id="heal">Heal network</button>
+<button id="pause">Pause</button>
+<label> Message loss <input id="drop" type="range" min="0" max="50" value="0"></label>
+<span id="info"></span>
+<div class="nodes" id="nodes"></div>
+<script type="module">
+import { Cluster } from '/src/cluster.js';
+const cluster = new Cluster(5, { seed: Date.now() % 100000 });
+const $ = id => document.getElementById(id);
+let paused = false, counter = 0;
+$('write').onclick = () => { if (cluster.set('x', ++counter) === null) alert('No leader yet, try again.'); render(); };
+$('split').onclick = () => {
+  const lead = cluster.leader()?.id ?? 1;
+  const minority = [lead, lead % 5 + 1];
+  cluster.partition(minority, cluster.ids.filter(i => !minority.includes(i)));
+  render();
+};
+$('heal').onclick = () => { cluster.heal(); render(); };
+$('pause').onclick = e => { paused = !paused; e.target.textContent = paused ? 'Resume' : 'Pause'; };
+$('drop').oninput = e => cluster.dropRate = e.target.value / 100;
+
+function render() {
+  $('info').textContent = cluster.groups ? `  Partitioned: ${cluster.groups.map(g => g.join(',')).join(' | ')}` : '';
+  $('nodes').replaceChildren(...cluster.ids.map(id => {
+    const n = cluster.nodes.get(id);
+    const card = document.createElement('div');
+    card.className = `node ${n ? n.role : 'down'}`;
+    card.innerHTML = n
+      ? `<b>Node ${id}</b> · ${n.role}<br>term ${n.term} · commit ${n.commitIndex}<div class="log">${
+          n.log.slice(-30).map((e, i) => {
+            const index = Math.max(0, n.log.length - 30) + i + 1;
+            return `<span class="entry ${index <= n.commitIndex ? 'committed' : ''}">${e.command ? 'x=' + e.command.value : '·'}</span>`;
+          }).join('')}</div>x = ${cluster.states.get(id).x ?? '–'}<br>`
+      : `<b>Node ${id}</b> · crashed<div class="log"></div>`;
+    const btn = document.createElement('button');
+    btn.textContent = n ? 'Crash' : 'Restart';
+    btn.onclick = () => { n ? cluster.crash(id) : cluster.restart(id); render(); };
+    card.append(btn);
+    return card;
+  }));
+}
+
+// Warm up so the first paint already has a leader and some data.
+cluster.step(60);
+for (let i = 0; i < 4; i++) { cluster.set('x', ++counter); cluster.step(6); }
+render();
+setInterval(() => { if (!paused) { cluster.step(); render(); } }, 200);
+</script>
+</body>
+</html>
